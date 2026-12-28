@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.local
+*.local.*
+*.log
+.env*
+*.json.bak
+*.exe
+*.lnk
+*.bundle
+*.zip
+recall-*.json
+Recall-*.json

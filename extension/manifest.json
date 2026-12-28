@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Recall Sync",
+  "version": "1.0.0",
+  "description": "Read solved problems when you open your local Recall tracker. No cookies, credentials or submission code are collected.",
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [
+    { "matches": ["http://127.0.0.1/*"], "js": ["bridge.js"], "run_at": "document_start" },
+    { "matches": ["https://neetcode.io/practice/practice/neetcode150*", "https://leetcode.com/progress*"], "js": ["reader.js"], "run_at": "document_start" }
+  ]
+}
