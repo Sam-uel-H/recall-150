@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   CalendarDays,
@@ -47,7 +47,9 @@ const nav = [
   ['NeetCode 150', LibraryBig],
   ['Progress', ChartNoAxesColumn],
 ] as const
-const demo = new URLSearchParams(location.search).has('demo')
+// The Pages bundle is always a demo, regardless of URL or browser state.
+const hosted = import.meta.env.MODE === 'pages'
+const demo = hosted || new URLSearchParams(location.search).has('demo')
 
 function load() {
   if (demo) return { data: demoData(localDate()), raw: null }
@@ -77,7 +79,8 @@ function App() {
   const disabled = stored?.data.sync?.disabled === true
   const ready = !!stored
   useEffect(() => {
-    if (demo || !ready || disabled) {
+    if (demo) return
+    if (!ready || disabled) {
       setSyncStatus('Sync off')
       setDetails([])
       return
@@ -163,7 +166,7 @@ function App() {
     return () => {
       clearInterval(timer)
       window.removeEventListener('focus', refresh)
-      window.removeEventListener('storage', sync)
+      if (!demo) window.removeEventListener('storage', sync)
     }
   }, [])
   useEffect(() => {
@@ -175,7 +178,8 @@ function App() {
       return () => clearTimeout(id)
     }
   }, [msg, undo])
-  if (!stored)
+  const stats = useMemo(() => stored && analyze(stored.data, today), [stored, today])
+  if (!stored || !stats)
     return (
       <main>
         <h1>Local data unavailable</h1>
@@ -189,16 +193,18 @@ function App() {
       </main>
     )
   const data = stored.data
-  const stats = analyze(data, today)
   const prefs = { ...data.settings, topic: stats.topic }
   function save(next: Data, message: string, undoable = false) {
     try {
-      if (!demo && localStorage.getItem(storageKey) !== stored!.raw) {
-        setError('Your data changed in another tab. Reload before saving.')
-        return
+      let raw: string | null = null
+      if (!demo) {
+        if (localStorage.getItem(storageKey) !== stored!.raw) {
+          setError('Your data changed in another tab. Reload before saving.')
+          return
+        }
+        raw = backup(next)
+        localStorage.setItem(storageKey, raw)
       }
-      const raw = demo ? null : backup(next)
-      if (raw !== null) localStorage.setItem(storageKey, raw)
       setStored({ data: next, raw })
       setUndo(undoable ? { after: next, before: data.reviewHolds } : undefined)
       setError('')
@@ -224,7 +230,7 @@ function App() {
       <header>
         <div className="wrap topbar">
           <button className="brand" onClick={() => setPage(0)}>
-            <img src="/mark.svg" alt="" />
+            <img src={import.meta.env.BASE_URL + 'mark.svg'} alt="" />
             Recall
           </button>
           <nav>
@@ -242,8 +248,14 @@ function App() {
           {demo ? (
             <div className="demo-mode">
               <span>Demo</span>
-              <small>Changes reset on refresh</small>
-              <a href="./" className="link">Exit demo</a>
+              <small>Sample data · Resets on refresh</small>
+              {hosted ? (
+                <a className="link" href="https://github.com/Sam-uel-H/recall-150" target="_blank" rel="noreferrer">
+                  GitHub ↗
+                </a>
+              ) : (
+                <a href="./" className="link">Exit demo</a>
+              )}
             </div>
           ) : (
             <button
@@ -281,7 +293,7 @@ function App() {
           <Progress {...shared} openSettings={() => setSettings(true)} />
         )}
       </main>
-      {showSync && (
+      {!demo && showSync && (
         <Modal title="Automatic sync" close={close} error={error}>
           <div className="grid gap-3">
             <strong className="mint">{syncStatus}</strong>
@@ -663,7 +675,7 @@ function Preferences({
       />
     </label>
   )
-  if (pending)
+  if (!demo && pending)
     return (
       <div>
         <h3>{pending === 'reset' ? 'Reset all progress?' : 'Replace local data?'}</h3>

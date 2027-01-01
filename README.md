@@ -1,8 +1,10 @@
 # Recall 150
 
+**[Try the live demo →](https://sam-uel-h.github.io/recall-150/)** · No download or sign-in. Log a review, snooze a problem, or explore Progress. The demo starts with fictional data and resets on refresh.
+
 Recall turns the [NeetCode 150](https://neetcode.io/practice/practice/neetcode150) into a daily practice plan. It tracks which problems you solved independently, how much help you needed on the others, and when to try each one again.
 
-**No account or extension required.** Your history stays in your browser. An optional Chrome extension can bring in accepted problems from LeetCode and NeetCode.
+**For your own practice**, [run Recall locally](#quick-start). Your history stays in your browser. An optional Chrome extension can bring in accepted problems from LeetCode and NeetCode.
 
 [Quick start](#quick-start) · [Screenshots](#screenshots) · [Chrome sync](#optional-chrome-sync) · [Backups](#back-up-or-move-your-history) · [Development](#development)
 
@@ -21,7 +23,7 @@ npm start
 
 If you downloaded the ZIP, open a terminal in the extracted folder and run just the last two commands. Wait for the local URLs to appear.
 
-- **[Try the demo](http://127.0.0.1:5187/?demo)** with 24 fictional solves. Log a review, snooze another, then open Progress. Demo changes stay in memory and reset on refresh. Sync and backup controls are off.
+- **[Try the local demo](http://127.0.0.1:5187/?demo)** with 24 fictional solves. Log a review, snooze another, then open Progress. Demo changes stay in memory and reset on refresh. Sync and backup controls are off.
 - **[Start your own tracker](http://127.0.0.1:5187/)** in a regular browser window. Keep the terminal open while you practice. Press Ctrl+C to stop the server.
 
 Both links run on your computer. On later visits you can start the existing build with `node desktop/serve.mjs`. Run `npm start` after changing source files to rebuild.
@@ -107,12 +109,17 @@ Never post a real backup in an issue or commit it to the repository. It can cont
 
 ## Development
 
+The [public demo](https://sam-uel-h.github.io/recall-150/) uses a dedicated Pages build. It keeps edits in memory, omits storage and sync controls, and blocks outgoing data connections. Your local tracker and its JSON exports are separate. The demo uses the same scheduler as the local app.
+
+After both CI jobs pass on `main`, GitHub Actions deploys only the checked `dist-pages/` artifact. For local verification, run `npm run build:pages` and `npm run preview -- --mode pages`, then open the printed URL under `/recall-150/`.
+
 Run `npm ci` first. Use `npm run dev -- --port 5190` for an isolated development origin without automatic sync. Open [the development demo](http://127.0.0.1:5190/?demo) to reproduce the sample data.
 
 | Command | Purpose |
 | --- | --- |
 | `npm test` | Exercise the catalog, calendar math, scheduling, backups, demo and sync behavior |
 | `npm run build` | Type-check with TypeScript and build the React app with Vite |
+| `npm run build:pages` | Build and check the demo-only Pages artifact |
 | `npm run check:scripts` | Check syntax in the extension and desktop server |
 | `npm run check:privacy` | In a Git checkout, inspect indexed and nonignored working files for common private files and text patterns |
 

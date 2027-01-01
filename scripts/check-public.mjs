@@ -10,12 +10,14 @@ const suspicious = [
   /(?:[a-z]:[\\/]Users[\\/]|\/(?:Users|home)\/)[a-z0-9_.-]+[\\/]/i,
   /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i,
   /(?:github_pat_|gh[pousr]_)[a-z0-9_]{20,}/i,
+  /(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{35}|sk-[\w-]{24,}|xox[baprs]-[\w-]{10,}/,
+  /(?:password|secret|api[_-]?key|authorization|LEETCODE_SESSION)\s*[:=]\s*["'][^"'\n]{6,}/i,
   /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/,
   /https?:\/\/[^/\s]+:[^/\s]+@/,
 ]
 const failures = new Set()
 function check(file, bytes) {
-  if (privateName.test(basename(file)) || /(^|\/)(backups|exports|dist|node_modules)\//i.test(file)) {
+  if (privateName.test(basename(file)) || /(^|\/)(backups|exports|dist|dist-pages|node_modules)\//i.test(file)) {
     failures.add(file)
     return
   }
