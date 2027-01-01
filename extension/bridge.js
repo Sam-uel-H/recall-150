@@ -1,4 +1,8 @@
-if (location.origin === 'http://127.0.0.1:5187' && location.pathname === '/') {
+if (
+  location.origin === 'http://127.0.0.1:5187' &&
+  location.pathname === '/' &&
+  !new URLSearchParams(location.search).has('demo')
+) {
   let running = false
   window.addEventListener('recall:request', async () => {
     if (running || document.title !== 'Recall · NeetCode 150') return

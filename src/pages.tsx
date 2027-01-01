@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import {
+  AlarmClock,
   ArrowRight,
   ArrowUpRight,
   CalendarCheck,
@@ -74,9 +75,14 @@ function TitleLink({ item }: { item: Item }) {
   )
 }
 
-function Row({ item, onLog, today }: { item: Item; onLog: Props['onLog']; today: string }) {
+function Row({ item, onLog, today, defer }: {
+  item: Item
+  onLog: Props['onLog']
+  today: string
+  defer?: () => void
+}) {
   const a = item.last
-  const age = a?.date ? days(today, a.date) : 0
+  const overdue = a ? days(today, item.due) : 0
   return (
     <div className="task">
       {!a && <CircleDashed className="dashed" />}
@@ -89,16 +95,16 @@ function Row({ item, onLog, today }: { item: Item; onLog: Props['onLog']; today:
           <div className="details">
             <span>{item.topic}</span>
             <span style={{ color: outcomes[a.result][3] }}>{outcomes[a.result][0]}</span>
-            <span>{a.date ? age + ' day' + (age !== 1 ? 's' : '') + ' ago' : 'Date unknown'}</span>
+            <span>{a.date ? 'Last tried ' + dateLabel(a.date) : 'Date unknown'}</span>
           </div>
         )}
       </div>
       {a && (
         <span className={'due ' + (today > item.due ? 'late' : '')}>
-          {today > item.due ? 'Overdue · ' + dateLabel(item.due) : 'Due today'}
+          {overdue > 0 ? overdue + (overdue === 1 ? ' day' : ' days') + ' overdue' : 'Due today'}
         </span>
       )}
-      <Actions item={item} onLog={onLog} />
+      <Actions item={item} onLog={onLog} defer={defer} />
     </div>
   )
 }
@@ -108,24 +114,37 @@ export function Today({
   prefs,
   onLog,
   changeTopic,
+  defer,
+  resume,
   openSettings,
   browse,
-}: Props & GoalProps & { changeTopic: (topic: string) => void; browse: () => void }) {
+}: Props & GoalProps & {
+  changeTopic: (topic: string) => void
+  browse: () => void
+  defer: (items: Item[]) => void
+  resume: (item: Item) => void
+}) {
   const [expanded, toggle] = useState(false)
+  const [showHeld, toggleHeld] = useState(false)
   const { completed, solo, due, thisWeek, streak, cap, reviewed, newToday, fresh, today } = stats
   const metrics = [
     ['Completed', CircleCheck, completed.length, '/ 150', 'mint'],
     ['Independent', CodeXml, solo, '', 'blue'],
-    ['Due today', Clock3, due.length, '', 'gold'],
+    ['Due now', Clock3, due.length, '', 'gold'],
     ['New this week', CalendarCheck, thisWeek, '', 'purple'],
     ['Practice streak', Flame, streak, streak === 1 ? 'day' : 'days', 'orange'],
   ] as const
+  const firstVisit = !stats.items.some((item) => item.last)
   const later = due.slice(cap)
+  const old = due.filter((i) => days(today, i.due) >= 30)
   const next = stats.items
     .map((i) => i.due)
     .filter((d) => d > today)
     .sort()[0]
-  const row = (item: Item) => <Row key={item.id} item={item} onLog={onLog} today={today} />
+  const row = (item: Item) => (
+    <Row key={item.id} item={item} onLog={onLog} today={today}
+      defer={item.ready ? () => defer([item]) : undefined} />
+  )
   return (
     <>
       <div className="heading">
@@ -149,12 +168,17 @@ export function Today({
         ))}
       </div>
       <section>
-        <div className="section-title">
+        <div className="section-title review-heading">
           <RotateCcw />
           <h2>Today’s reviews</h2>
-          <span className="fraction">
+          <span className="fraction" title="Reviews completed today">
             {reviewed} / {prefs.dailyReviews}
           </span>
+          {old.length > 0 && (
+            <button className="old-reviews" onClick={() => defer(old)}>
+              <AlarmClock /> Manage older reviews · {old.length} overdue by 30+ days
+            </button>
+          )}
         </div>
         <div className="panel">
           {!due.length ? (
@@ -163,12 +187,22 @@ export function Today({
                 <Check />
               </div>
               <div>
-                <h3>You’re all caught up</h3>
+                <h3>
+                  {firstVisit ? 'Start with a new problem'
+                    : stats.held.length ? 'No reviews due now' : 'You’re all caught up'}
+                </h3>
                 <p>
                   {next
                     ? 'Your next review is scheduled for ' + dateLabel(next) + '.'
-                    : 'Your reviews will appear here after your first attempt.'}
+                    : stats.held.length
+                      ? 'Resume a paused review below whenever you’re ready.'
+                      : 'Choose Log attempt below to schedule your first review.'}
                 </p>
+                {firstVisit && (
+                  <a href="?demo" className="link inline-flex items-center gap-1 mt-2 text-sm">
+                    Try the demo with sample data <ArrowRight />
+                  </a>
+                )}
               </div>
             </div>
           ) : (
@@ -185,6 +219,27 @@ export function Today({
                   {expanded && later.map(row)}
                 </>
               )}
+            </>
+          )}
+          {stats.held.length > 0 && (
+            <>
+              <button className="backlog held-toggle" aria-expanded={showHeld}
+                onClick={() => toggleHeld(!showHeld)}>
+                <ChevronDown /> Set aside ({stats.held.length})
+                <span>Paused &amp; snoozed</span>
+              </button>
+              {showHeld && stats.held.map((item) => (
+                <div className="held-row" key={item.id}>
+                  <div>
+                    <TitleLink item={item} />
+                    <p className="dim text-xs mt-1">
+                      {item.paused ? 'Paused' : 'Snoozed until ' + dateLabel(item.due)}
+                    </p>
+                  </div>
+                  <button className="btn" aria-label={'Resume ' + item.name}
+                    onClick={() => resume(item)}>Resume</button>
+                </div>
+              ))}
             </>
           )}
         </div>
@@ -241,17 +296,22 @@ export function Library({ stats, prefs, onLog, onDelete }: Props & { onDelete: (
   const [open, setOpen] = useState([stats.topic])
   const [row, expand] = useState<number>()
   const query = search.toLowerCase().trim().replace(/^#/, '')
+  function matchesStatus(item: Item) {
+    switch (status) {
+      case 'All statuses': return true
+      case 'Review due': return item.ready
+      case 'Set aside': return item.held
+      case 'Needs practice': return item.status === 'Assisted' || item.status === 'Unfinished'
+      case 'Independent': return item.mastered || item.status === 'Independent'
+      default: return item.status === status
+    }
+  }
   const matches = stats.items.filter(
     (i) =>
       (!topic || topic === i.topic) &&
       (diff === 'All difficulties' ||
         (diff === 'Easy & Medium' ? i.difficulty !== 'Hard' : diff === i.difficulty)) &&
-      (status === 'All statuses' ||
-        (status === 'Review due'
-          ? i.ready
-          : status === 'Independent'
-            ? i.status === 'Independent' || i.mastered
-            : i.status === status)) &&
+      matchesStatus(i) &&
       (i.name.toLowerCase().includes(query) || String(i.id).includes(query)),
   )
   const sections = topics.filter((t) => matches.some((i) => i.topic === t))
@@ -261,7 +321,7 @@ export function Library({ stats, prefs, onLog, onDelete }: Props & { onDelete: (
       <div className="heading">
         <div>
           <h1>NeetCode 150</h1>
-          <p>{stats.completed.length} of 150 completed</p>
+          <p>{stats.completed.length} of 150 completed · {matches.length} shown</p>
         </div>
         <button className="link" onClick={() => setOpen(allOpen ? [] : sections)}>
           {allOpen ? 'Collapse' : 'Expand'} all
@@ -310,6 +370,7 @@ export function Library({ stats, prefs, onLog, onDelete }: Props & { onDelete: (
             value={status}
             onChange={(e) => {
               filter(e.target.value)
+              if (e.target.value === 'Set aside') difficulty('All difficulties')
               setOpen(topics)
             }}
           >
@@ -320,7 +381,9 @@ export function Library({ stats, prefs, onLog, onDelete }: Props & { onDelete: (
               'Assisted',
               'Unrated',
               'Independent',
+              'Needs practice',
               'Review due',
+              'Set aside',
               'Mastered',
             ].map((v) => (
               <option key={v}>{v}</option>
@@ -330,7 +393,16 @@ export function Library({ stats, prefs, onLog, onDelete }: Props & { onDelete: (
         </div>
       </div>
       {!matches.length && (
-        <div className="panel p-6">No matching problems. Try changing your filters.</div>
+        <div className="panel p-6">
+          No matching problems.{' '}
+          <button className="link" onClick={() => {
+            find('')
+            select('')
+            difficulty('All difficulties')
+            filter('All statuses')
+            setOpen([stats.topic])
+          }}>Clear filters</button>
+        </div>
       )}
       {sections.map((t) => {
         const items = stats.items.filter((i) => i.topic === t)
@@ -388,7 +460,7 @@ export function Library({ stats, prefs, onLog, onDelete }: Props & { onDelete: (
                         </span>
                         <span className={'sub ' + (i.ready ? 'late' : '')}>
                           <small>Review </small>
-                          {i.due ? dateLabel(i.due) : '—'}
+                          {i.paused ? 'Paused' : i.due ? dateLabel(i.due) : '—'}
                         </span>
                         <Actions item={i} onLog={onLog} compact />
                       </div>

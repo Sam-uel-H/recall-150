@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   CalendarDays,
+  AlarmClock,
+  PauseCircle,
   LibraryBig,
   ChartNoAxesColumn,
   Settings as Gear,
@@ -27,13 +29,16 @@ import {
   dateLabel,
   outcomes,
   schedule,
+  setReviewHold,
+  shift,
   type Attempt,
   type Item,
   type Result,
   type Data,
   type Settings,
 } from './model'
-import { mergeProgress, type Profile } from './sync'
+import { mergeProgress } from './sync'
+import { demoData } from './demo'
 import { Difficulty, Topic } from './components'
 import { Today, Library, Progress } from './pages'
 
@@ -42,27 +47,13 @@ const nav = [
   ['NeetCode 150', LibraryBig],
   ['Progress', ChartNoAxesColumn],
 ] as const
+const demo = new URLSearchParams(location.search).has('demo')
+
 function load() {
+  if (demo) return { data: demoData(localDate()), raw: null }
   try {
-    let raw = localStorage.getItem(storageKey)
-    const today = localDate()
-    const current = raw === null ? clean() : parseData(raw, today)
-    const legacy = Object.values(
-      import.meta.glob<Profile>('./legacy.local.json', { eager: true, import: 'default' }),
-    )[0]
-    const data =
-      current.snapshot && !current.sync && legacy
-        ? {
-            ...current,
-            sync: { profile: legacy },
-            attempts: current.attempts.map((a) => (a.date ? a : { ...a, detectedOn: legacy.asOf })),
-          }
-        : current
-    if (data !== current) {
-      if (raw) localStorage.setItem(storageKey + '.beforeSnapshot', raw)
-      raw = backup(parseData(backup(data), today))
-      localStorage.setItem(storageKey, raw)
-    }
+    const raw = localStorage.getItem(storageKey)
+    const data = raw === null ? clean() : parseData(raw, localDate())
     return { data, raw }
   } catch {
     return null
@@ -74,8 +65,10 @@ function App() {
   const [stored, setStored] = useState(load)
   const [today, setToday] = useState(localDate)
   const [log, setLog] = useState<{ item: Item; edit?: Attempt }>()
+  const [later, setLater] = useState<Item[]>()
   const [settings, setSettings] = useState(false)
   const [msg, notify] = useState('')
+  const [undo, setUndo] = useState<{ after: Data; before: Data['reviewHolds'] }>()
   const [error, setError] = useState('')
   const [showSync, setShowSync] = useState(false)
   const [syncStatus, setSyncStatus] = useState('Checking sync')
@@ -84,7 +77,7 @@ function App() {
   const disabled = stored?.data.sync?.disabled === true
   const ready = !!stored
   useEffect(() => {
-    if (!ready || disabled) {
+    if (demo || !ready || disabled) {
       setSyncStatus('Sync off')
       setDetails([])
       return
@@ -159,13 +152,14 @@ function App() {
       if (e.key === storageKey || !e.key) {
         setStored(load())
         setLog(undefined)
+        setLater(undefined)
         setSettings(false)
         notify('Updated from another tab')
       }
     }
     const timer = setInterval(refresh, 15000)
     window.addEventListener('focus', refresh)
-    window.addEventListener('storage', sync)
+    if (!demo) window.addEventListener('storage', sync)
     return () => {
       clearInterval(timer)
       window.removeEventListener('focus', refresh)
@@ -174,10 +168,13 @@ function App() {
   }, [])
   useEffect(() => {
     if (msg) {
-      const id = setTimeout(() => notify(''), 3200)
+      const id = setTimeout(() => {
+        notify('')
+        setUndo(undefined)
+      }, undo ? 8000 : 3200)
       return () => clearTimeout(id)
     }
-  }, [msg])
+  }, [msg, undo])
   if (!stored)
     return (
       <main>
@@ -194,18 +191,20 @@ function App() {
   const data = stored.data
   const stats = analyze(data, today)
   const prefs = { ...data.settings, topic: stats.topic }
-  function save(next: Data, message: string) {
+  function save(next: Data, message: string, undoable = false) {
     try {
-      if (localStorage.getItem(storageKey) !== stored!.raw) {
+      if (!demo && localStorage.getItem(storageKey) !== stored!.raw) {
         setError('Your data changed in another tab. Reload before saving.')
         return
       }
-      const raw = backup(next)
-      localStorage.setItem(storageKey, raw)
+      const raw = demo ? null : backup(next)
+      if (raw !== null) localStorage.setItem(storageKey, raw)
       setStored({ data: next, raw })
+      setUndo(undoable ? { after: next, before: data.reviewHolds } : undefined)
       setError('')
       notify(message)
       setLog(undefined)
+      setLater(undefined)
       setShowSync(false)
       setSettings(false)
     } catch {
@@ -217,6 +216,7 @@ function App() {
     setShowSync(false)
     setSettings(false)
     setLog(undefined)
+    setLater(undefined)
     setError('')
   }
   return (
@@ -239,14 +239,22 @@ function App() {
               </button>
             ))}
           </nav>
-          <button
-            className="sync-control"
-            onClick={() => setShowSync(true)}
-            title="Manage automatic sync"
-          >
-            <RefreshCw className={syncStatus === 'Syncing…' ? 'animate-spin' : ''} />
-            {syncStatus}
-          </button>
+          {demo ? (
+            <div className="demo-mode">
+              <span>Demo</span>
+              <small>Changes reset on refresh</small>
+              <a href="./" className="link">Exit demo</a>
+            </div>
+          ) : (
+            <button
+              className="sync-control"
+              onClick={() => setShowSync(true)}
+              title="Manage automatic sync"
+            >
+              <RefreshCw className={syncStatus === 'Syncing…' ? 'animate-spin' : ''} />
+              {syncStatus}
+            </button>
+          )}
           <button
             className="icon gear"
             title="Settings"
@@ -261,6 +269,8 @@ function App() {
         {page === 0 ? (
           <Today
             {...shared}
+            defer={setLater}
+            resume={(item) => save(setReviewHold(data, [item.id]), 'Resumed ' + item.name, true)}
             changeTopic={(topic) => save({ ...data, settings: { ...prefs, topic } }, 'Topic updated')}
             openSettings={() => setSettings(true)}
             browse={() => setPage(1)}
@@ -328,10 +338,27 @@ function App() {
           </div>
         </Modal>
       )}
+      {later && (
+        <Modal title="Review later" close={close} error={error}>
+          <ReviewLater
+            items={later}
+            today={today}
+            apply={(ids, until) => {
+              const count = ids.length === 1 ? '1 review' : ids.length + ' reviews'
+              const action = until === 'paused' ? ' paused' : ' snoozed until ' + dateLabel(until)
+              save(setReviewHold(data, ids, until), count + action, true)
+            }}
+          />
+        </Modal>
+      )}
       {log && (
         <Modal title={log.edit ? 'Edit attempt' : 'Log attempt'} close={close} error={error}>
           <Log
             {...log}
+            defer={() => {
+              setLog(undefined)
+              setLater([log.item])
+            }}
             today={today}
             submit={(a) => {
               const next = put(data, a)
@@ -340,7 +367,7 @@ function App() {
                 next,
                 (log.edit ? 'Attempt updated' : 'Attempt logged') +
                   ' · ' +
-                  (state.ready ? 'Review due' : 'Review ' + dateLabel(state.due)),
+                  (state.paused ? 'Reviews paused' : state.ready ? 'Review due' : 'Review ' + dateLabel(state.due)),
               )
             }}
           />
@@ -348,21 +375,29 @@ function App() {
       )}
       {settings && (
         <Modal title="Settings" close={close} error={error}>
+          {demo && (
+            <p className="dim mb-4">
+              Sample data only. Changes disappear on refresh. Sync and backups are off.
+            </p>
+          )}
           <Preferences data={data} prefs={prefs} save={save} today={today} />
         </Modal>
       )}
-      {!settings && !log && (error || msg) && (
-        <button
-          className="toast"
-          role="status"
-          onClick={() => {
+      {!settings && !log && !later && !showSync && (error || msg) && (
+        <div className="toast" role="status">
+          {error ? <X /> : <Check />}
+          <span>{error || msg}</span>
+          {!error && undo?.after === data && (
+            <button className="link font-semibold" onClick={() =>
+              save({ ...data, reviewHolds: undo.before }, 'Review schedule restored')
+            }>Undo</button>
+          )}
+          <button className="icon" aria-label="Dismiss message" onClick={() => {
             notify('')
             setError('')
-          }}
-        >
-          {error ? <X /> : <Check />}
-          {error || msg}
-        </button>
+            setUndo(undefined)
+          }}><X /></button>
+        </div>
       )}
     </>
   )
@@ -408,13 +443,70 @@ function Modal({
   )
 }
 
+function ReviewLater({
+  items,
+  today,
+  apply,
+}: {
+  items: Item[]
+  today: string
+  apply: (ids: number[], until: string) => void
+}) {
+  const [ids, select] = useState(() => items.map((i) => i.id))
+  return (
+    <>
+      {items.length === 1 ? (
+        <div className="problem-head">#{items[0].id} {items[0].name}</div>
+      ) : (
+        <>
+          <p className="dim text-sm">30+ days overdue · {ids.length} of {items.length} selected</p>
+          <div className="review-list">
+            {items.map((item) => (
+              <label className="check" key={item.id}>
+                <input
+                  type="checkbox"
+                  checked={ids.includes(item.id)}
+                  onChange={(e) => select(e.target.checked
+                    ? [...ids, item.id]
+                    : ids.filter((id) => id !== item.id))}
+                />
+                {item.name}
+                <span className="dim ml-auto whitespace-nowrap">Due {dateLabel(item.due)}</span>
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+      <p className="dim text-sm mb-4">
+        This keeps your history and won’t count as practice. You can resume from Today → Set aside.
+      </p>
+      {([1, 7, 30] as const).map((n) => {
+        const until = shift(today, n)
+        return (
+          <button key={n} className="outcome" disabled={!ids.length} onClick={() => apply(ids, until)}>
+            <AlarmClock className="mint" />
+            {n === 1 ? 'Tomorrow' : 'In ' + n + ' days'}
+            <small>{dateLabel(until)}</small>
+          </button>
+        )
+      })}
+      <button className="outcome retry" disabled={!ids.length} onClick={() => apply(ids, 'paused')}>
+        <PauseCircle className="dim" />
+        <span>Pause reviews<small>Until you resume or log a new attempt</small></span>
+      </button>
+    </>
+  )
+}
+
 function Log({
   item,
+  defer,
   edit,
   today,
   submit,
 }: {
   item: Item
+  defer: () => void
   edit?: Attempt
   today: string
   submit: (a: Attempt) => void
@@ -445,6 +537,17 @@ function Log({
       <div className="problem-head">
         <span>#{item.id}</span> {item.name} <Difficulty item={item} />
       </div>
+      {!edit && item.last && (
+        <div className="last-attempt">
+          <span>Last attempt · {dateLabel(item.last.date)}<br />
+            <strong style={{ color: outcomes[item.last.result][3] }}>{outcomes[item.last.result][0]}</strong>
+          </span>
+          {item.ready && !notes && !minutes && date === today && (
+            <button type="button" className="link" onClick={defer}>Review later</button>
+          )}
+          {item.held && <span>Logging resumes reviews</span>}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 mb-3">
         <label>
           Attempt date
@@ -480,7 +583,7 @@ function Log({
         />
       </label>
       <p className="mt-4 mb-2 text-sm">
-        Select an outcome to {edit ? 'save changes' : 'log this attempt'}
+        {edit ? 'Choose an outcome to save changes' : 'Choose an outcome to log your attempt'}
       </p>
       {(Object.keys(outcomes) as Result[])
         .filter((r) => r !== 'imported' || edit?.result === 'imported')
@@ -504,7 +607,7 @@ function Log({
                 {name}
                 <small>{desc}</small>
               </span>
-              <small>{interval}d</small>
+              <small title="Review interval">{interval ? '+' + interval + 'd' : '—'}</small>
             </button>
           )
         })}
@@ -582,7 +685,7 @@ function Preferences({
             onClick={() =>
               pending === 'reset'
                 ? save(
-                    { ...data, attempts: [], snapshot: false, sync: { disabled: true } },
+                    { ...data, attempts: [], reviewHolds: undefined, snapshot: false, sync: { disabled: true } },
                     'Progress reset',
                   )
                 : save({ ...pending, snapshot: pending.snapshot ?? false }, 'Backup restored')
@@ -642,35 +745,37 @@ function Preferences({
         )}
         <button className="btn primary">Save settings</button>
       </form>
-      <div className="storage">
-        <h3>Local data</h3>
-        <p>Saved in this browser. Export a backup before switching browsers or clearing site data.</p>
-        <div className="flex gap-3 my-3">
-          <button className="btn grow" onClick={download}>
-            <Download />
-            Export JSON
-          </button>
-          <button className="btn grow" onClick={() => file.current?.click()}>
-            <Upload />
-            Import JSON
+      {!demo && (
+        <div className="storage">
+          <h3>Local data</h3>
+          <p>Saved in this browser. Export a backup before switching browsers or clearing site data.</p>
+          <div className="flex gap-3 my-3">
+            <button className="btn grow" onClick={download}>
+              <Download />
+              Export JSON
+            </button>
+            <button className="btn grow" onClick={() => file.current?.click()}>
+              <Upload />
+              Import JSON
+            </button>
+          </div>
+          <input
+            type="file"
+            hidden
+            accept=".json,application/json"
+            ref={file}
+            onChange={(e) => {
+              read(e.target.files?.[0])
+              e.target.value = ''
+            }}
+          />
+          {warning && <p role="alert">{warning}</p>}
+          <button className="danger flex gap-2 items-center" onClick={() => confirm('reset')}>
+            <Trash2 />
+            Reset progress
           </button>
         </div>
-        <input
-          type="file"
-          hidden
-          accept=".json,application/json"
-          ref={file}
-          onChange={(e) => {
-            read(e.target.files?.[0])
-            e.target.value = ''
-          }}
-        />
-        {warning && <p role="alert">{warning}</p>}
-        <button className="danger flex gap-2 items-center" onClick={() => confirm('reset')}>
-          <Trash2 />
-          Reset progress
-        </button>
-      </div>
+      )}
     </>
   )
 }

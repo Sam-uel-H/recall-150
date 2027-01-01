@@ -18,5 +18,13 @@ const server=createServer(async (req,res)=>{
     res.end(req.method==='HEAD'?undefined:bytes)
   } catch {res.writeHead(404).end()}
 })
-server.on('error',err=>{if(err.code!=='EADDRINUSE') throw err})
-server.listen(5187,'127.0.0.1')
+server.on('error', (err) => {
+  if (err.code !== 'EADDRINUSE') throw err
+  console.error('Port 5187 is busy. Check if Recall is already running at http://127.0.0.1:5187/')
+  process.exitCode = 1
+})
+server.listen(5187, '127.0.0.1', () => {
+  console.log('Recall    http://127.0.0.1:5187/')
+  console.log('Demo      http://127.0.0.1:5187/?demo')
+  console.log('Press Ctrl+C to stop.')
+})

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowUpRight, Plus, ExternalLink, Trash2, X, Pencil, ChevronDown } from 'lucide-react'
+import { AlarmClock, ArrowUpRight, Plus, ExternalLink, Trash2, X, Pencil, ChevronDown } from 'lucide-react'
 import { dateLabel, outcomes, type Attempt, type Item } from './model'
 import { topics } from './problems'
 
@@ -35,10 +35,12 @@ export function Actions({
   item,
   onLog,
   compact = false,
+  defer,
 }: {
   item: Item
   onLog: (item: Item) => void
   compact?: boolean
+  defer?: () => void
 }) {
   return (
     <div className="actions">
@@ -52,6 +54,12 @@ export function Actions({
         >
           NeetCode <ExternalLink />
         </a>
+      )}
+      {defer && (
+        <button className="btn later" onClick={defer} aria-label={'Review ' + item.name + ' later'}
+          title="Snooze or pause this review">
+          <AlarmClock /> Later
+        </button>
       )}
       <button className={compact ? 'btn slim' : 'btn primary'} onClick={() => onLog(item)}>
         <Plus />

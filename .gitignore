@@ -11,3 +11,20 @@ dist/
 *.zip
 recall-*.json
 Recall-*.json
+
+# Private recovery notes, exports and machine-specific settings
+[Hh][Aa][Nn][Dd][Oo][Ff][Ff]*.md
+[Bb]ackups/
+[Ee]xports/
+*.bak
+*.sqlite*
+*.db
+*.pem
+*.key
+.npmrc
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+playwright-report/
+test-results/

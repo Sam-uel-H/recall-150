@@ -1,8 +1,10 @@
+import { mergeProgress } from '../src/sync.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { topics, problems } from '../src/problems.ts'
 import {
   clean,
+  setReviewHold,
   analyze,
   put,
   remove,
@@ -23,6 +25,43 @@ function attempt(result = 'comfortable', n = 0, problem = 217) {
 function study(...attempts) {
   return { ...clean(), attempts }
 }
+
+test('snoozing moves the due date without changing solve, streak or review history', () => {
+  const data = study(attempt('hints', -48), attempt('comfortable', -40, 1))
+  const held = setReviewHold(data, [217, 1], shift(today, 7))
+  const restored = parseData(backup(held), today)
+  assert.deepEqual(restored, held)
+  const stats = analyze(restored, today)
+  assert.equal(stats.held.length, 2)
+  assert.equal(stats.due.length, 0)
+  assert.equal(stats.completed.length, 2)
+  assert.equal(stats.solo, 1)
+  assert.equal(stats.reviewed, 0)
+  assert.equal(stats.streak, 0)
+  assert.deepEqual(held.attempts, data.attempts)
+  assert.equal(analyze(restored, shift(today, 7)).due.length, 2)
+  assert.equal(analyze(setReviewHold(restored, [217]), today).due[0].due, shift(today, -46))
+})
+
+test('pause survives sync and edits, ends on a new log, and clears with the last deletion', () => {
+  const first = attempt('imported', -60)
+  const data = setReviewHold(study(first), [217], 'paused')
+  const synced = mergeProgress(data, { lc: { rows: [{ id: 217, date: today }] } }, today).data
+  assert.equal(analyze(synced, shift(today, 100)).due.length, 0)
+  assert.equal(analyze(put(data, { ...first, notes: 'edit' }), today).held.length, 1)
+  const logged = put(data, attempt('comfortable'))
+  assert.equal(logged.reviewHolds, undefined)
+  assert.equal(analyze(logged, today).items.find(i => i.id === 217).due, shift(today, 7))
+  assert.equal(remove(data, first.id).reviewHolds, undefined)
+  assert.deepEqual(setReviewHold(data, [217]), study(first))
+})
+
+test('legacy backups remain valid and malformed review holds are rejected', () => {
+  const data = study(attempt())
+  assert.deepEqual(parseData(backup(data), today), data)
+  for (const reviewHolds of [null, [], 'pause', { 217: '2026-02-30' }, { 1: 'paused' }])
+    assert.throws(() => parseData(backup({ ...data, reviewHolds }), today))
+})
 
 test('official NeetCode 150 coverage and unique problem URLs', () => {
   assert.equal(problems.length, 150)

@@ -36,6 +36,7 @@ export type Data = {
   version: 1
   settings: Settings
   attempts: Attempt[]
+  reviewHolds?: Record<number, string>
   snapshot?: boolean
   sync?: Sync
 }
@@ -106,6 +107,17 @@ export function schedule(history: Attempt[]) {
     interval,
   }
 }
+// Scheduling overrides are independent of practice history.
+export function setReviewHold(data: Data, problems: number[], until?: string): Data {
+  const { reviewHolds, ...rest } = data
+  const holds = { ...reviewHolds }
+  for (const id of problems) {
+    if (until) holds[id] = until
+    else delete holds[id]
+  }
+  return Object.keys(holds).length ? { ...rest, reviewHolds: holds } : rest
+}
+
 export function analyze(data: Data, today: string) {
   const { settings: s, attempts } = data
   const groups = new Map<number, Attempt[]>()
@@ -121,6 +133,10 @@ export function analyze(data: Data, today: string) {
     const completed = history.some((a) => a.result !== 'unfinished')
     const completedOn = history.find((a) => a.result !== 'unfinished')?.date || undefined
     const state = schedule(history)
+    const hold = data.reviewHolds?.[p.id]
+    const paused = hold === 'paused'
+    const held = paused || (!!hold && hold > today)
+    const due = paused ? '' : hold && hold > state.due ? hold : state.due
     const solo = history.some(independent)
     const status = state.mastered
       ? 'Mastered'
@@ -141,7 +157,10 @@ export function analyze(data: Data, today: string) {
       completedOn,
       solo,
       status,
-      ready: !!state.due && state.due <= today,
+      due,
+      held,
+      paused,
+      ready: !!due && due <= today,
     }
   })
   const completed = items.filter((i) => i.completed)
@@ -182,6 +201,7 @@ export function analyze(data: Data, today: string) {
     reviews,
     reviewed,
     due,
+    held: items.filter((i) => i.held),
     topic,
     fresh,
     cap,
@@ -205,7 +225,7 @@ export function pace(s: Settings, count: number, today: string) {
 export function put(data: Data, a: Attempt): Data {
   const exists = data.attempts.some((b) => b.id === a.id)
   return {
-    ...data,
+    ...(exists ? data : setReviewHold(data, [a.problem])),
     attempts: exists ? data.attempts.map((b) => (b.id === a.id ? a : b)) : [...data.attempts, a],
   }
 }
@@ -217,9 +237,10 @@ export function remove(data: Data, id: string): Data {
     ignored.add('nc-' + a.problem)
     if (a.date) ignored.add('lc-' + a.problem + '-' + a.date)
   }
+  const attempts = data.attempts.filter((a) => a.id !== id)
   return {
-    ...data,
-    attempts: data.attempts.filter((a) => a.id !== id),
+    ...(a && !attempts.some((b) => b.problem === a.problem) ? setReviewHold(data, [a.problem]) : data),
+    attempts,
     ...(ignored.size ? { sync: { ...data.sync, ignored: [...ignored] } } : {}),
   }
 }
@@ -286,10 +307,21 @@ export function parseData(raw: string, today: string): Data {
       ...(a.detectedOn ? { detectedOn: a.detectedOn } : {}),
     }
   })
+  const holds = data.reviewHolds
+  if (holds !== undefined) {
+    const attempted = new Set(attempts.map((a) => String(a.problem)))
+    if (
+      !holds || typeof holds !== 'object' || Array.isArray(holds) ||
+      Object.entries(holds).some(([key, value]) =>
+        !attempted.has(key) || (value !== 'paused' && !validDate(value)),
+      )
+    ) throw new Error('Invalid paused or snoozed review.')
+  }
   const { dailyNew, dailyReviews, goal, deadline, hideHard, topic } = s
   return {
     version: 1,
     settings: { dailyNew, dailyReviews, goal, deadline, hideHard, topic },
+    ...(holds ? { reviewHolds: holds } : {}),
     attempts,
     ...(data.sync === undefined ? {} : { sync: data.sync }),
     ...(data.snapshot === undefined ? {} : { snapshot: data.snapshot }),

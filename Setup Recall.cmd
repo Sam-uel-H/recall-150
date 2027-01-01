@@ -16,10 +16,10 @@ if not exist "dist\index.html" (
 if errorlevel 1 goto failed
 powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $dest=Join-Path ([Environment]::GetFolderPath('Desktop')) 'Recall.lnk'; $target=(Resolve-Path -LiteralPath '.\Recall.exe').Path; $lnk=(New-Object -ComObject WScript.Shell).CreateShortcut($dest); if((Test-Path -LiteralPath $dest) -and ($lnk.TargetPath -ne $target)){throw 'A different Recall shortcut already exists. Rename it before running setup.'}; $lnk.TargetPath=$target; $lnk.WorkingDirectory=(Get-Location).Path; $lnk.IconLocation=$target+',0'; $lnk.Description='Open the NeetCode 150 study tracker'; $lnk.Save()"
 if errorlevel 1 goto failed
-echo Desktop shortcut created. Sign in to LeetCode and NeetCode in Chrome.
-echo In chrome://extensions, select Load unpacked in Developer mode and choose
+echo Open Recall from your desktop. No sign-in required.
+echo Optional Chrome sync: sign in to LeetCode and NeetCode, then open
+echo chrome://extensions, enable Developer mode and load this unpacked folder:
 echo "%CD%\extension"
-echo Then open Recall from the desktop shortcut.
 pause
 exit /b 0
 :failed
